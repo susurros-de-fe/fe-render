@@ -88,7 +88,7 @@ jobs:
       - name: Dejar el error en el release
         if: failure()
         run: |
-          tail -n 60 tool/install.log > error.txt 2>&1 || true
+          tail -n 60 install.log > error.txt 2>&1 || true
           tail -n 80 render.log >> error.txt 2>&1 || true
           echo "fallo en el paso anterior (ver run)" >> error.txt
           gh release upload "v3d-${PIEZA}" error.txt --clobber -R "$GITHUB_REPOSITORY" || true
