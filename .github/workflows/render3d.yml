@@ -68,7 +68,7 @@ jobs:
             mkdir -p tool && cd tool
             npm init -y >/dev/null
             npm install --no-audit --no-fund --save-exact @remotion/cli@4.0.300
-            npx remotion --version
+            npx remotion versions || true
           } 2>&1 | tee install.log | tail -n 30
       - name: Instalar Chrome de Remotion
         run: |
