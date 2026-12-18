@@ -1,0 +1,84 @@
+# render3d (17-dic-2026, E139): render 3D de VARIADO y FE en GitHub Actions, muchos videos A LA VEZ. Sin claves, sin secretos (solo el GITHUB_TOKEN del run).
+# Lo sube tareas\render_github.py a .github/workflows/render3d.yml de variado-canal/variado-render y susurros-de-fe/fe-render (los dos PUBLICOS).
+# El bundle de la pieza (remotion bundle con public minimo) va partido en el release v3d-<pieza> (bundle.part000...) y la biblioteca3d en el release
+# <bib_tag> del repo bib_repo (bib.part000...). El mp4 sale al release v3d-<pieza> como <pieza>.mp4.
+# timeout-minutes 300: el corte de 40 min era del yml viejo (render_variado.yml), no de GitHub (el limite de un job es 6 h).
+name: render3d
+run-name: render3d ${{ inputs.pieza }}
+on:
+  workflow_dispatch:
+    inputs:
+      pieza:
+        description: "Pieza, ej. FE_2026-12-18_21"
+        required: true
+      composicion:
+        description: "Id de la composicion en Root.tsx"
+        required: true
+      bib_tag:
+        description: "Release de la biblioteca3d, ej. biblioteca3d-1a2b3c4d5e"
+        required: true
+      bib_repo:
+        description: "Repo donde esta ese release"
+        required: false
+        default: "variado-canal/variado-render"
+      concurrencia:
+        description: "Pestanas de Chrome en paralelo"
+        required: false
+        default: "4"
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PIEZA: ${{ inputs.pieza }}
+      COMP: ${{ inputs.composicion }}
+      BIB_TAG: ${{ inputs.bib_tag }}
+      BIB_REPO: ${{ inputs.bib_repo }}
+      CONC: ${{ inputs.concurrencia }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bajar bundle de la pieza y biblioteca3d
+        run: |
+          set -e
+          mkdir -p work/bundle work/parts work/bparts
+          gh release download "v3d-${PIEZA}" -R "$GITHUB_REPOSITORY" -p 'bundle.part*' -D work/parts
+          cat work/parts/bundle.part* > work/bundle.zip
+          unzip -q work/bundle.zip -d work/bundle
+          gh release download "$BIB_TAG" -R "$BIB_REPO" -p 'bib.part*' -D work/bparts
+          cat work/bparts/bib.part* > work/bib.zip
+          mkdir -p work/bundle/public/biblioteca3d
+          unzip -q work/bib.zip -d work/bundle/public/biblioteca3d
+          rm -rf work/parts work/bparts work/bundle.zip work/bib.zip
+          ls work/bundle | head -20
+          ls work/bundle/public | head -20
+          du -sh work/bundle
+      - name: Instalar Remotion CLI (misma version que la PC) y librerias de Chrome
+        run: |
+          set -e
+          sudo apt-get update -y
+          sudo apt-get install -y libnss3 libdbus-1-3 libatk1.0-0t64 libasound2t64 libxrandr2 libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libgbm-dev libcups2t64 libatk-bridge2.0-0t64 libpango-1.0-0 libcairo2 fonts-dejavu-core
+          mkdir -p tool && cd tool
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --save-exact @remotion/cli@4.0.300
+          npx remotion --version
+      - name: Renderizar
+        run: |
+          set -o pipefail
+          cd tool
+          npx remotion render ../work/bundle "$COMP" "../${PIEZA}.mp4" \
+            --codec=h264 --pixel-format=yuv420p --timeout=180000 --gl=swangle --concurrency="${CONC:-4}" --log=warn 2>&1 | tee ../render.log | tail -n 400
+      - name: Publicar mp4 en el release
+        run: |
+          set -e
+          ls -la "${PIEZA}.mp4"
+          gh release upload "v3d-${PIEZA}" "${PIEZA}.mp4" --clobber -R "$GITHUB_REPOSITORY"
+      - name: Dejar el error en el release
+        if: failure()
+        run: |
+          tail -n 80 render.log > error.txt 2>/dev/null || echo "fallo antes de renderizar (ver el paso que fallo en el run)" > error.txt
+          gh release upload "v3d-${PIEZA}" error.txt --clobber -R "$GITHUB_REPOSITORY" || true
